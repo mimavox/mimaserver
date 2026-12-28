@@ -176,42 +176,48 @@ async def mock():
     return {"message": "Mock data created", "graph": graph1.graph_json}
 
 
-# Test route to submit graph without login
+# Test route to submit graph without login. THIS WORKS.
 @app.post("/test/")
 async def test(payload: GraphPayload):
 
     json_string = json.dumps(payload.graph_json)
-    # name = "test_graph"
+    name = "test_graph"
     logger.info(payload)
 
-    # # Get user "test". Create if it doesn't exist.
-    # with Session(engine) as session:
-    #     statement = select(User).where(User.user_name == "test")
-    #     current_user = session.exec(statement).first()
-    #     if not current_user:
-    #         current_user = User(user_name="test", password="test")
-    #         session.add(current_user)
-    #         session.commit()
-    #         session.refresh(current_user)
-    #     statement = select(CogGraph).where(CogGraph.owner_id == current_user.id, CogGraph.model_name == name)
-    #     graph = session.exec(statement).first()
-    #     if graph:
-    #         graph.graph_json = json_string
-    #         session.add(graph)
-    #         session.commit()
-    #         session.refresh(graph)
-    #     else:
-    #         assert current_user.id is not None
-    #         graph = CogGraph(model_name=name, graph_json=json_string, owner_id=current_user.id)
-    #         session.add(graph)
-    #         session.commit()
-    #         session.refresh(graph)
-    #     return {"message": "Graph saved", "graph": graph.graph_json}
+    # Get user "test". Create if it doesn't exist.
+    with Session(engine) as session:
+        statement = select(User).where(User.user_name == "test")
+        current_user = session.exec(statement).first()
+        if not current_user:
+            current_user = User(user_name="test", password="test")
+            session.add(current_user)
+            session.commit()
+            session.refresh(current_user)
+        statement = select(CogGraph).where(
+            CogGraph.owner_id == current_user.id, CogGraph.model_name == name
+        )
+        graph = session.exec(statement).first()
+        if graph:
+            graph.graph_json = json_string
+            session.add(graph)
+            session.commit()
+            session.refresh(graph)
+        else:
+            assert current_user.id is not None
+            graph = CogGraph(
+                model_name=name, graph_json=json_string, owner_id=current_user.id
+            )
+            session.add(graph)
+            session.commit()
+            session.refresh(graph)
+        return {"message": "Graph saved", "graph": graph.graph_json}
 
-    # return {"RECEIVED": payload}
-    return {"message": "Hej Test"}
+    return {"RECEIVED": payload}
 
 
+# Test route to run stored graph without login.
+# This is done without a POV, so GET is used instead of POST.
+@app.get("/testrun/{name}")
 # ----------------- Public (no auth) -----------------
 
 
@@ -258,7 +264,7 @@ async def get_all_graphs(current_user: User = Depends(get_current_user)):
     return {"graphs": graphs}
 
 
-# [GET] Return available modules TODO: Change to everyone can alway reach all modules
+# [GET] Return available modules TODO: Change to everyone can always reach all modules
 @app.get("/modules")
 async def modules(current_user: User = Depends(get_current_user)):
     return {"modules": components.modules}
@@ -278,7 +284,7 @@ async def load_graph(name: str, current_user: User = Depends(get_current_user)):
     return {"graph": graph_record.graph_json}
 
 
-# [POST] Save posted GogGraph "name" for the current user (assume correct incoming format)
+# [POST] Save posted GogGraph "name" for the current user (assume correct incoming format and store this directly in graph_json field)
 @app.post("/save/{name}")
 async def save_graph(
     name: str, payload: GraphPayload, current_user: User = Depends(get_current_user)
@@ -308,8 +314,8 @@ async def save_graph(
 
 
 # [POST] Run CogGraph "name" with posted POV png
-# TODO: Build networkx graph from stored graph-json format.
-# TODO: Run the constructed networkx graph.
+# 1. Networkx graph is built from stored graph-json format. This is the only time the graph is actually built.
+# 2. Run the constructed Networkx graph.
 @app.post("/run/{name}")
 async def run_graph(
     name: str, file: UploadFile, current_user: User = Depends(get_current_user)
