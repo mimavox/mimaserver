@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict
 
 import networkx as nx
-from fastapi import Depends, FastAPI, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
@@ -23,7 +23,7 @@ logging.getLogger("uvicorn.error").setLevel(lvl)
 logging.getLogger("uvicorn.access").setLevel(lvl)
 
 # Database connection
-from database.connect import clear_db_and_tables, create_engine
+from database.connect import create_db_and_tables, create_engine
 from database.models import CogGraph, User
 from session.auth import (
     create_access_token,
@@ -62,7 +62,8 @@ engine = create_engine(os.getenv("DATABASE_URL"))
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # startup logic goes here
+    # Ensure tables exist on startup (does not drop existing data)
+    create_db_and_tables(engine)
     try:
         yield
     finally:
@@ -111,7 +112,7 @@ def get_graph(name: str, current_user: User):
 
     with Session(engine) as session:
         statement = select(CogGraph).where(
-            CogGraph.owner_id == owner_id, CogGraph.model_name == name
+            CogGraph.owner_id == owner_id, CogGraph.graph_name == name
         )
         graph_record = session.exec(statement).first()
     if not graph_record:
@@ -141,6 +142,9 @@ def main():
     return {"message": "Hello World"}
 
 
+# ----------------- Test routes (no auth) -----------------
+
+
 # Mock test (no auth)
 @app.get("/mock")
 async def mock():
@@ -166,7 +170,7 @@ async def mock():
         if not graph1:
             assert user1.id is not None
             graph1 = CogGraph(
-                model_name="test_model", graph_json=str(DG_data), owner_id=user1.id
+                graph_name="test_graph", graph_json=str(DG_data), owner_id=user1.id
             )
             session.add(graph1)
             session.commit()
@@ -179,24 +183,25 @@ async def mock():
 # Test route to submit graph without login. THIS WORKS.
 @app.post("/test/")
 async def test(payload: GraphPayload):
+    u_name = "test"
+    g_name = "test_graph"
 
     json_string = json.dumps(payload.graph_json)
-    name = "test_graph"
     logger.info(payload)
 
-    # Get user "test". Create if it doesn't exist.
+    # Get user "test" with graph "test_graph". Create if it doesn't exist.
     with Session(engine) as session:
-        statement = select(User).where(User.user_name == "test")
-        current_user = session.exec(statement).first()
+        query = select(User).where(User.user_name == u_name)
+        current_user = session.exec(query).first()
         if not current_user:
             current_user = User(user_name="test", password="test")
             session.add(current_user)
             session.commit()
             session.refresh(current_user)
-        statement = select(CogGraph).where(
-            CogGraph.owner_id == current_user.id, CogGraph.model_name == name
+        query = select(CogGraph).where(
+            CogGraph.owner_id == current_user.id, CogGraph.graph_name == g_name
         )
-        graph = session.exec(statement).first()
+        graph = session.exec(query).first()
         if graph:
             graph.graph_json = json_string
             session.add(graph)
@@ -205,7 +210,7 @@ async def test(payload: GraphPayload):
         else:
             assert current_user.id is not None
             graph = CogGraph(
-                model_name=name, graph_json=json_string, owner_id=current_user.id
+                graph_name=g_name, graph_json=json_string, owner_id=current_user.id
             )
             session.add(graph)
             session.commit()
@@ -217,7 +222,45 @@ async def test(payload: GraphPayload):
 
 # Test route to run stored graph without login.
 # This is done without a POV, so GET is used instead of POST.
-@app.get("/testrun/{name}")
+@app.get("/testrun/")
+async def testrun():
+    u_name = "test"
+    g_name = "test_graph"
+
+    # Get user "test" with graph "test_graph" (both must exist).
+    with Session(engine) as session:
+        query = select(User).where(User.user_name == u_name)
+        current_user = session.exec(query).first()
+        if current_user:
+            query = select(CogGraph).where(
+                CogGraph.owner_id == current_user.id, CogGraph.graph_name == g_name
+            )
+            graph = session.exec(query).first()
+
+            if graph:
+                DG = components.json_to_networkx(graph.graph_json)
+                return {"Nodes": list(DG.nodes(data=True)), "Edges": list(DG.edges(data=True))}
+
+            # graph_json to NetworkX object
+            # Use networkX to run graph:
+            # if type == "ItD", send to ItD module
+        else:
+            return {"RESULT": "error"}
+
+
+        
+
+
+
+
+
+
+
+        
+
+    return {"message": "hej"}
+
+
 # ----------------- Public (no auth) -----------------
 
 
@@ -294,7 +337,7 @@ async def save_graph(
 
     with Session(engine) as session:
         statement = select(CogGraph).where(
-            CogGraph.owner_id == current_user.id, CogGraph.model_name == name
+            CogGraph.owner_id == current_user.id, CogGraph.graph_name == name
         )
         graph = session.exec(statement).first()
         if graph:
@@ -305,7 +348,7 @@ async def save_graph(
         else:
             assert current_user.id is not None
             graph = CogGraph(
-                model_name=name, graph_json=json_string, owner_id=current_user.id
+                graph_name=name, graph_json=json_string, owner_id=current_user.id
             )
             session.add(graph)
             session.commit()

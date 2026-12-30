@@ -1,4 +1,4 @@
-// This format is used for graph transfer to/from Godot:
+// --------JSON----------
 
 {
   "graph_json": {
@@ -13,11 +13,13 @@
     "nodes": [
       {
         "id": "40",
-        "type": "Image to Text"
+        "type": "ItD",
+        "prompt": "Describe this image."
       },
       {
         "id": "45",
-        "type": "Text to Text"
+        "type": "DtI",
+        "prompt": "Create image from this description."
       }
     ]
   }
@@ -30,12 +32,10 @@
 	"multigraph": False,
 	"graph": {},
 	"nodes": [
-				{"id": "A"},
-				{"id": "B"},
-				{"id": "C"}
+				{"id": "40"},
+				{"id": "45"}
 			],
 	"edges": [
-				{"source": "A","target": "B"},
-				{"source": "B", "target": "C"}
+				{"source": "40","target": "45"}
 			]
 }
